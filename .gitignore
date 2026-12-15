@@ -1,0 +1,21 @@
+# Local Python environment and generated files
+.venv/
+__pycache__/
+*.py[cod]
+
+# Persistent local vector database
+.chromadb_storage/
+
+# Generated workspace/database snapshot may contain local data
+workspace_telemetry_dump.txt
+
+# Local credentials and environment configuration
+.env
+.env.*
+
+# Logs
+*.log
+
+# Local personal notes and agent instructions
+notes.txt
+AGENTS.md
