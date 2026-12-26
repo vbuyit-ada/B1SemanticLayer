@@ -1,5 +1,12 @@
 # SAP Business One Semantic Layer Sandbox
 
+![Platform](https://img.shields.io/badge/Platform-Local--first-0078D6)
+![Python](https://img.shields.io/badge/Python-3.x-3776AB?logo=python&logoColor=white)
+![ERP](https://img.shields.io/badge/ERP-SAP%20Business%20One-0FAAFF)
+![Vector DB](https://img.shields.io/badge/Vector%20DB-ChromaDB-00A98F)
+![LLM](https://img.shields.io/badge/LLM-Ollama%20Local-success)
+![License](https://img.shields.io/github/license/vbuyit-ada/B1SemanticLayer)
+
 A local sandbox for SAP Business One-style SQL Server data and a natural-language-to-T-SQL pipeline using ChromaDB and Ollama. This is a simulation, not a production SAP Business One database.
 
 ## Setup and Telemetry
@@ -44,6 +51,31 @@ To maintain data hygiene and eliminate hallucinated model queries or stale docum
   Runs an asynchronous compilation check over the volatile cache ring using non-blocking `SET FMTONLY ON` gates. It **unconditionally purges corrupted T-SQL strings** that cause database exceptions and **automatically graduates valid expert overrides** directly into the permanent Golden Queries ring.
 - **`python3 auto_purge_metadata.py`**
   Cross-references your live database schema catalog (`INFORMATION_SCHEMA`) with your documentation layers. It parses required database references via a rigid token whitelist (`OCRD|ORDR|RDR1|ORTT|U_[A-Z0-9_]+`), safely wiping out irrelevant or obsolete rule rows without risking false-positive deletions of standard English vocabulary.
+
+
+## 🔄 系統架構與運作流程 (Architecture & Workflow)
+
+```mermaid
+flowchart TD
+    A["🧑 使用者自然語言問題"] --> B["Intent Router 意圖路由"]
+    B --> C["ChromaDB 向量環檢索<br/>DDL / Documentation / Golden Queries / Cache"]
+    C --> D["Ollama 本地 LLM<br/>生成 T-SQL"]
+    D --> E{"AST Guard<br/>語法與安全檢查"}
+    E -- 不通過 --> F["Self-correction 自我修正"] --> D
+    E -- 通過 --> G["SQL Server (SAP B1-style sandbox)<br/>執行查詢"]
+    G --> H["結果 + Routing Metrics"]
+    H --> I{"DBA 人工覆核"}
+    I -- Override --> J["寫入 Golden Queries<br/>永久範例環"]
+    I -- 接受 --> K["寫入 Query Cache"]
+    J --> C
+    K --> C
+
+    style A fill:#e1f5fe,stroke:#0288d1
+    style D fill:#e8f5e9,stroke:#388e3c
+    style E fill:#fff3e0,stroke:#f57c00
+    style I fill:#fff3e0,stroke:#f57c00
+    style G fill:#f3e5f5,stroke:#7b1fa2
+```
 
 ## Roadmap
 
