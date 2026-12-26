@@ -53,28 +53,22 @@ To maintain data hygiene and eliminate hallucinated model queries or stale docum
   Cross-references your live database schema catalog (`INFORMATION_SCHEMA`) with your documentation layers. It parses required database references via a rigid token whitelist (`OCRD|ORDR|RDR1|ORTT|U_[A-Z0-9_]+`), safely wiping out irrelevant or obsolete rule rows without risking false-positive deletions of standard English vocabulary.
 
 
-## 🔄 系統架構與運作流程 (Architecture & Workflow)
+## 🔄 Architecture & Workflow
 
 ```mermaid
 flowchart TD
-    A["🧑 使用者自然語言問題"] --> B["Intent Router 意圖路由"]
-    B --> C["ChromaDB 向量環檢索<br/>DDL / Documentation / Golden Queries / Cache"]
-    C --> D["Ollama 本地 LLM<br/>生成 T-SQL"]
-    D --> E{"AST Guard<br/>語法與安全檢查"}
-    E -- 不通過 --> F["Self-correction 自我修正"] --> D
-    E -- 通過 --> G["SQL Server (SAP B1-style sandbox)<br/>執行查詢"]
-    G --> H["結果 + Routing Metrics"]
-    H --> I{"DBA 人工覆核"}
-    I -- Override --> J["寫入 Golden Queries<br/>永久範例環"]
-    I -- 接受 --> K["寫入 Query Cache"]
+    A["User question (natural language)"] --> B["Intent Router<br/>classifies the query"]
+    B --> C[("ChromaDB vector rings<br/>DDL / Documentation /<br/>Golden Queries / Cache")]
+    C --> D["Ollama local LLM<br/>generates T-SQL"]
+    D --> E{"AST Guard<br/>syntax & safety check"}
+    E -->|"fail: self-correction"| D
+    E -->|"pass"| F[("SQL Server sandbox<br/>execute query")]
+    F --> G["Results + metrics"]
+    G --> H{"DBA human review"}
+    H -->|"override / correct"| I["Write Golden Queries"]
+    H -->|"accept"| J["Write Query Cache"]
+    I --> C
     J --> C
-    K --> C
-
-    style A fill:#e1f5fe,stroke:#0288d1
-    style D fill:#e8f5e9,stroke:#388e3c
-    style E fill:#fff3e0,stroke:#f57c00
-    style I fill:#fff3e0,stroke:#f57c00
-    style G fill:#f3e5f5,stroke:#7b1fa2
 ```
 
 ## Roadmap
