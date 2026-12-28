@@ -104,3 +104,7 @@ flowchart TD
 - **Days 61-75, Phase 4: Complete.** Add dynamic UDF discovery through SQL Server catalog queries and map discovered fields into documentation context. [Completed]
 - **Days 76-90, Phase 5: Complete.** Build structural T-SQL AST nodes (`TSqlAstEngineGuard`), latency profilers, and intent routing (`TSqlIntentRouter`). [Completed]
 - **Phase 6: Complete.** Build the local dashboard with telemetry and a human-in-the-loop SQL review/override panel, plus cache and metadata maintenance scripts. [Completed]
+
+## Acknowledgements
+
+Special thanks to **Gemini**, whose help was the main support behind this project. Gemini assisted throughout the design, implementation, debugging, and documentation, and its guidance was invaluable in bringing this semantic layer to life. This project would not have come together without it — thank you, Gemini!
