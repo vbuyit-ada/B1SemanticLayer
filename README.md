@@ -9,7 +9,21 @@
 
 A local sandbox for SAP Business One-style SQL Server data and a natural-language-to-T-SQL pipeline using ChromaDB and Ollama. This is a simulation, not a production SAP Business One database.
 
+## Dashboard Preview
+
+![SAP Business One Semantic Gateway dashboard showing the natural-language prompt, SQL review and override, executed results, and telemetry panels](docs/images/semantic-gateway-dashboard.png)
+
 ## Setup and Telemetry
+
+> **Destructive setup warning:** `01_setup_sandbox.py` drops and recreates the `ERPSandbox` database before loading sample data. This permanently deletes existing contents in that database. Run it only against the intended disposable sandbox, after confirming the database target.
+
+### Runtime prerequisites
+
+- Python 3 with `chromadb`, `pandas`, `requests`, `SQLAlchemy`, `pyodbc`, and `python-dotenv` installed in the project virtual environment.
+- Microsoft ODBC Driver 18 for SQL Server and a SQL Server instance reachable at `127.0.0.1,1431`.
+- Ollama reachable at `http://localhost:11434` with the `llama3.2:3b` model available.
+
+This repository does not currently include a Python dependency manifest, so provision the virtual environment before following the commands below.
 
 Set `ERP_SANDBOX_DB_PASSWORD` in the ignored `.env` file in the workspace root:
 
@@ -26,31 +40,38 @@ python 02_vanna_pipeline.py
 python generate_telemetry.py
 ```
 
+`generate_telemetry.py` overwrites `workspace_telemetry_dump.txt`. The dump includes the contents of `semantic_engine.py` and up to three rows from `OCRD`, `ORDR`, `RDR1`, and `ORTT`; review and redact it before sharing.
+
 ## Core Interface Gateway
-To interact with the semantic layer via your host browser, boot up the zero-dependency localhost web platform:
+Start the local dashboard and Python API server:
 ```bash
 python3 08_ui_server.py
 ```
 - **Access Endpoint:** Open `http://localhost:5555` on your host browser.
-- **Features Exposed:** Natural language prompt compiling, real-time routing metrics lane analysis, AST compliance guard code block verification, and human-in-the-loop expert DBA manual override interface.
+- **Dashboard Layout:** The prompt and executed results are stacked in the left column. SQL review/override and telemetry are stacked in the right column.
+- **Human-in-the-Loop SQL Review:** After a query runs, review or edit the SQL in the override panel. The panel is also shown after a pipeline error, so a corrected read-only query can be submitted.
+- **Override Behavior:** A valid override is executed; its results replace the current result grid, and the query cache is seeded for the original prompt.
+- **Telemetry:** The dashboard reports router profile, cache status, token cap, latency, and active routing strategy.
+
+> **Network scope:** The server listens on `0.0.0.0:5555` and does not provide authentication. Keep it on a trusted network; do not expose or forward this port to untrusted networks.
 
 ## Vector Ring Auditing Tools
-Your local ChromaDB cluster (`./.chromadb_storage`) is partitioned into four isolated collections (`sap_b1_ddl`, `sap_b1_documentation`, `sap_b1_golden_queries`, and `sap_b1_query_cache`) to prevent semantic cross-contamination. Run these scripts to inspect the query cache, golden queries, and documentation layers:
+Your persistent local ChromaDB store (`./.chromadb_storage`) uses four collections: `sap_b1_ddl`, `sap_b1_documentation`, `sap_b1_golden_queries`, and `sap_b1_query_cache`. Run these scripts to inspect the current cached SQL, seeded/promoted examples, and documentation:
 
 - **`python3 view_all_cache.py`**
-  Inspects the volatile `sap_b1_query_cache` collection. Displays dynamic un-audited historical query patterns and pre-saved user/DBA manual overrides.
+  Inspects the `sap_b1_query_cache` collection, including generated SQL and manual overrides for stored prompts.
 - **`python3 view_all_golden.py`**
-  Inspects the curated `sap_b1_golden_queries` collection. Displays verified "Natural Language ➔ Perfect T-SQL" pairs used for deterministic few-shot model engineering prompts.
+  Inspects the `sap_b1_golden_queries` collection of seeded and promoted prompt/SQL examples used as few-shot model context. A successful compilation check does not guarantee that a query is semantically correct.
 - **`python3 view_all_metadata.py`**
   Inspects the grounding `sap_b1_documentation` collection. Displays textual data dictionaries, ERP schema rules, table join paths, and custom UDF configurations.
 
 ## Hardening & Data Maintenance Automation
-To maintain data hygiene and eliminate hallucinated model queries or stale documentation rules, run these maintenance agents:
+These scripts can permanently delete or promote ChromaDB records. Review their behavior and back up `./.chromadb_storage` before running them.
 
 - **`python3 graduate_cache.py`**
-  Runs an asynchronous compilation check over the volatile cache ring using non-blocking `SET FMTONLY ON` gates. It **unconditionally purges corrupted T-SQL strings** that cause database exceptions and **automatically graduates valid expert overrides** directly into the permanent Golden Queries ring.
+  Checks cached SQL against the database using a `SET FMTONLY ON` wrapper. It deletes cache entries whose check raises an error and promotes entries containing `JOIN`, `SUM`, or `COUNT` into the golden-query collection. This is a compilation-oriented check, not a semantic correctness review.
 - **`python3 auto_purge_metadata.py`**
-  Cross-references your live database schema catalog (`INFORMATION_SCHEMA`) with your documentation layers. It parses required database references via a rigid token whitelist (`OCRD|ORDR|RDR1|ORTT|U_[A-Z0-9_]+`), safely wiping out irrelevant or obsolete rule rows without risking false-positive deletions of standard English vocabulary.
+  Compares documentation mentions of `OCRD`, `ORDR`, `RDR1`, `ORTT`, and `U_`-prefixed identifiers with live table/column names. It permanently deletes documentation records when a standard table token is absent from both live-name sets. Missing `U_`-prefixed identifiers do not trigger deletion; the script does not validate custom UDF definitions.
 
 
 ## 🔄 Architecture & Workflow
@@ -59,26 +80,27 @@ To maintain data hygiene and eliminate hallucinated model queries or stale docum
 flowchart TD
     A["User question (natural language)"] --> B["Intent Router<br/>classifies the query"]
     B --> C[("ChromaDB vector rings<br/>DDL / Documentation /<br/>Golden Queries / Cache")]
-    C --> D["Ollama local LLM<br/>generates T-SQL"]
-    D --> E{"AST Guard<br/>syntax & safety check"}
-    E -->|"fail: self-correction"| D
-    E -->|"pass"| F[("SQL Server sandbox<br/>execute query")]
-    F --> G["Results + metrics"]
-    G --> H{"DBA human review"}
-    H -->|"override / correct"| I["Write Golden Queries"]
-    H -->|"accept"| J["Write Query Cache"]
-    I --> C
-    J --> C
+    C -->|"cache miss / context"| D["Ollama local LLM<br/>generates T-SQL"]
+    C -->|"cache hit"| F
+    D --> E{"Read-only linter<br/>+ structural checks"}
+    E -->|"checks pass"| F[("SQL Server sandbox<br/>execute query")]
+    E -->|"check fails"| H["Review SQL or error in UI"]
+    F -->|"database error"| R["One-shot SQL repair"]
+    R --> E
+    F -->|"success"| G["Results + metrics"]
+    G --> H
+    H -->|"corrected SQL"| O["Read-only override validation"]
+    O --> F
 ```
 
-## Roadmap
+## Completed Milestones
 
 - **Days 1-2, Phase 1: Complete.** Align Debian 13, SQL Server, and port 1431 networking. [Completed]
-- **Day 3, Phase 2: Complete.** Initialize isolated Python workspace, SQLAlchemy Core, and Vanna.ai context loops. [Completed]
-- **Days 4-20, Phase 2: Complete.** Reflect `OCRD`, `ORDR`, and `RDR1`; seed multi-layer vector indices. [Completed]
-- **Days 21-30, Phase 2: Complete.** Add schema-isolation guards and reduce cold-loop time from 29.08s to 10.72s. [Completed]
+- **Day 3, Phase 2: Complete.** Initialize the Python workspace, SQLAlchemy Core, and ChromaDB-backed schema/documentation/query context. [Completed]
+- **Days 4-20, Phase 2: Complete.** Reflect `OCRD`, `ORDR`, and `RDR1`; seed schema, documentation, and example-query vector collections. [Completed]
+- **Days 21-30, Phase 2: Complete.** Add schema-isolation guards and latency profiling. [Completed]
 - **Days 31-45, Phase 3: Complete.** Implement T-SQL self-correction and dynamic metadata feedback. [Completed]
-- **Days 46-60, Phase 3: Complete.** Build `ORTT` exchange-rate auto-synchronizer. Unified multi-currency logic and schema creation inside primary bootstrapper asset. [Completed]
-- **Days 61-75, Phase 4: Complete.** Deploy Dynamic UDF (User-Defined Field) Metadata Discovery Agents via `sys.columns` with wildcard literal escaping mapping directly to vector ring documentation layers. [Completed]
-- **Days 76-90, Phase 5: Complete.** Build true structural T-SQL AST token nodes (`TSqlAstEngineGuard`), latency variance profilers, and multi-agent intent routers (`TSqlIntentRouter`) to protect local CPU loops. [Completed]
-- **Phase 6: Complete.** Built a multi-tier local user interface (localhost) exposing telemetry matrices, incorporating an amber Human-in-the-Loop expert DBA override pane, and deploying non-blocking database graduation scripts. [Completed]
+- **Days 46-60, Phase 3: Complete.** Add the `ORTT` exchange-rate synchronizer and multi-currency sandbox schema. [Completed]
+- **Days 61-75, Phase 4: Complete.** Add dynamic UDF discovery through SQL Server catalog queries and map discovered fields into documentation context. [Completed]
+- **Days 76-90, Phase 5: Complete.** Build structural T-SQL AST nodes (`TSqlAstEngineGuard`), latency profilers, and intent routing (`TSqlIntentRouter`). [Completed]
+- **Phase 6: Complete.** Build the local dashboard with telemetry and a human-in-the-loop SQL review/override panel, plus cache and metadata maintenance scripts. [Completed]

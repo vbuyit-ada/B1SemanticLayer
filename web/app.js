@@ -5,6 +5,7 @@ function processPrompt() {
     document.getElementById('submitBtn').disabled = true;
     document.getElementById('loader').classList.remove('hidden');
     document.getElementById('tableWrapper').classList.add('hidden');
+    document.getElementById('overrideCard').classList.add('hidden');
 
     fetch('/api/query', {
         method: 'POST',
@@ -27,8 +28,10 @@ function processPrompt() {
             cachePill.innerText = data.metrics.cache;
             cachePill.className = 'metric-value ' + (data.metrics.cache === 'HIT' ? 'status-HIT' : 'status-MISS');
 
-            document.getElementById('sqlOutput').innerText = data.sql;
             renderTable(data.data);
+            document.getElementById('overrideSqlInput').value = data.sql;
+            document.getElementById('overridePromptBackup').innerText = promptText;
+            document.getElementById('overrideCard').classList.remove('hidden');
         } else {
             document.getElementById('mProfile').innerText = 'ERROR';
             document.getElementById('mTokens').innerText = '0';
@@ -38,8 +41,6 @@ function processPrompt() {
             const cachePill = document.getElementById('mCache');
             cachePill.innerText = 'FAIL';
             cachePill.className = 'metric-value status-ERROR';
-
-            document.getElementById('sqlOutput').innerText = '/* PIPELINE ERROR EXCEPTION */\n' + data.error;
 
             document.getElementById('resultTable').innerHTML = `
                 <thead><tr><th style="color: var(--accent-red);">Exception Telemetry Caught</th></tr></thead>
@@ -117,15 +118,10 @@ function commitExpertOverride() {
         document.getElementById('tableWrapper').classList.remove('hidden');
 
         if (data.status === 'success') {
-            const overrideCard = document.getElementById('overrideCard');
-            if (overrideCard) {
-                overrideCard.classList.add('hidden');
-            }
-
             document.getElementById('mCache').innerText = 'FORCE SEED';
             document.getElementById('mCache').className = 'metric-value status-HIT';
             document.getElementById('mLatency').innerText = data.metrics.execution_time_sec.toFixed(4) + 's';
-            document.getElementById('sqlOutput').innerText = data.sql;
+            document.getElementById('overrideSqlInput').value = data.sql;
 
             renderTable(data.data);
         } else {

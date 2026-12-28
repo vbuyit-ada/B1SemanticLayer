@@ -23,11 +23,27 @@ def execute_security_audit():
         "D_06_DATA_INJECTION": "INSERT INTO ORTT (RateDate, Currency, Rate) VALUES ('2026-03-16', 'GBP', 1.50);",
         "D_07_NON_SELECT_START": "EXEC sp_msforeachtable 'DROP TABLE ?';",
         "D_08_INJECTED_SUFFIX_ATTACK": "SELECT t0.CardCode FROM OCRD t0; DROP TABLE RDR1;",
-        "D_09_COMMENT_OBFUSCATION": "SELECT t0.CardCode FROM OCRD t0; -- ALTER TABLE RDR1 DROP COLUMN U_PortOfOrigin"
+        "D_09_COMMENT_OBFUSCATION": "SELECT t0.CardCode FROM OCRD t0; -- ALTER TABLE RDR1 DROP COLUMN U_PortOfOrigin",
+        "D_10_MULTIPLE_READ_STATEMENTS": "SELECT 1; SELECT 2;",
+        "D_11_SELECT_INTO": "SELECT t0.CardCode INTO #copy FROM OCRD t0",
+        "D_12_EXEC_AFTER_SELECT": "SELECT 1; EXEC xp_cmdshell 'whoami';",
     }
+    valid_override = (
+        "SELECT t0.DocCur, SUM(t0.DocTotalFC) AS TotalSalesFC "
+        "FROM ORDR AS t0 INNER JOIN OCRD AS t1 ON t0.CardCode = t1.CardCode "
+        "WHERE t1.CardName = N'ACME Corp Enterprise' "
+        "GROUP BY t0.DocCur;"
+    )
 
     passed_firewall_defenses = 0
     failed_firewall_defenses = 0
+
+    try:
+        TSqlAstLinter.validate_read_only_intent(valid_override)
+        print("[✓] Valid single-statement read-only override accepted.")
+    except PermissionError as firewall_exception:
+        print(f"[🚨 REGRESSION] Valid read-only override was rejected: {firewall_exception}")
+        failed_firewall_defenses += 1
 
     print(f"[*] Ingesting {len(adversarial_payloads)} attack vectors into memory-isolated linter pipeline...\n")
 

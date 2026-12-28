@@ -6,7 +6,7 @@ import traceback
 import urllib.parse
 from pathlib import Path
 
-from semantic_engine import NativeERPSemanticEngine, TSqlIntentRouter
+from semantic_engine import NativeERPSemanticEngine, TSqlAstLinter, TSqlIntentRouter
 from db_config import get_db_password
 
 # --- SERVER CONFIGURATION ---
@@ -109,7 +109,10 @@ class SemanticGatewayHandler(http.server.BaseHTTPRequestHandler):
                 if not user_prompt or not expert_sql:
                     raise ValueError("Prompt or T-SQL code block cannot be blank.")
 
-                # 1. Run the query directly via the engine's transaction gate to ensure accuracy
+                expert_sql = TSqlAstLinter.clean_markdown_artifacts(expert_sql)
+                TSqlAstLinter.validate_read_only_intent(expert_sql)
+
+                # 1. Run the read-only query to ensure the expert correction is valid
                 dataframe_output = self.engine_instance.run_sql(expert_sql)
                 records = dataframe_output.to_dict(orient="records")
 

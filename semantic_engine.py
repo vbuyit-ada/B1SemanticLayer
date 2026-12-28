@@ -143,12 +143,20 @@ class TSqlAstLinter:
         # Enforce that the semantic layer can only initiate read targets
         if not upper_sql.startswith("SELECT") and not upper_sql.startswith("WITH"):
             raise PermissionError("[🚨 SECURITY ANOMALY] Compiled query must strictly begin with a SELECT or WITH statement.")
+
+        statement = upper_sql[:-1].rstrip() if upper_sql.endswith(";") else upper_sql
+        if ";" in statement:
+            raise PermissionError("[🚨 SECURITY ANOMALY] Only one SQL statement may be executed.")
             
         # Hard isolation boundaries against destructive patterns or modifications
-        destructive_tokens = ["DROP", "DELETE", "TRUNCATE", "UPDATE", "INSERT", "ALTER", "GRANT", "REVOKE"]
+        destructive_tokens = [
+            "DROP", "DELETE", "TRUNCATE", "UPDATE", "INSERT", "ALTER", "GRANT", "REVOKE",
+            "EXEC", "EXECUTE", "INTO", "MERGE", "CREATE", "USE", "BACKUP", "RESTORE",
+            "DBCC", "WAITFOR", "BULK", "OPENROWSET", "OPENQUERY", "OPENDATASOURCE",
+        ]
         for token in destructive_tokens:
             # Match boundary words only to avoid false positives on table/field text
-            if re.search(r'\b' + token + r'\b', upper_sql):
+            if re.search(r'\b' + token + r'\b', statement):
                 raise PermissionError(f"[🚨 SECURITY ANOMALY] Unauthorized transaction keyword detected: '{token}'")
 
     @classmethod
@@ -285,7 +293,10 @@ class NativeERPSemanticEngine:
             f"- STRICT COLUMN MINIMIZATION: Select ONLY the specific columns explicitly required to directly satisfy the user prompt. Do not add extra unrequested fields.\n"
             f"- GENERALIZED ALIASING MANDATE: If joining multiple discovered tables, assign clean, unique sequential short aliases (e.g., t0, t1, t2) based on the order the tables appear in your FROM block.\n"
             f"- EXPLICIT ALIAS PREFIX MANDATE: Every single column referenced in the SELECT, WHERE, JOIN, and GROUP BY blocks MUST be explicitly prefixed with its designated table alias.\n"
-            f"- FOREIGN KEY ALIGNMENT: Identify relationships dynamically by matching intersecting key fields (such as matching DocEntry to DocEntry, or CardCode to CardCode) present within the provided physical schema text."
+            f"- FOREIGN KEY ALIGNMENT: Identify relationships dynamically by matching intersecting key fields (such as matching DocEntry to DocEntry, or CardCode to CardCode) present within the provided physical schema text.\n"
+            f"- SALES TOTALS: For total sales or order value, aggregate sales-order header amounts from ORDR with SUM; never label a single DocTotal or DocTotalFC row as a total. Use DocTotalFC grouped by DocCur when currency is unspecified, and use DocTotal only when local-currency value is explicitly requested.\n"
+            f"- CUSTOMER FILTERS: When a company or customer name is given, join ORDR to OCRD on CardCode and filter by the exact OCRD.CardName value. Do not treat a company name as an ItemCode or other line field. Preserve the requested name literally; no match should naturally return no rows.\n"
+            f"- SALES ORDER SCOPE: Do not filter DocStatus unless the user explicitly asks for a status such as open or closed. Do not join RDR1 for header-level sales totals unless item or line detail is requested."
         )
 
         url = f"{self.ollama_host}/api/generate"
@@ -293,10 +304,17 @@ class NativeERPSemanticEngine:
             "model": self.model_name,
             "prompt": system_instruction,
             "stream": False,
+            # Previous options without an explicit context cap, retained for rollback:
+            # "options": {
+            #     "temperature": 0.0,
+            #     "num_predict": route_meta["max_predict_tokens"],
+            #     "num_thread": 4
+            # },
             "options": {
                 "temperature": 0.0,
                 "num_predict": route_meta["max_predict_tokens"],
-                "num_thread": 4
+                "num_thread": 4,
+                "num_ctx": 4096
             }
         }
         
@@ -403,10 +421,17 @@ class NativeERPSemanticEngine:
             "model": self.model_name,
             "prompt": correction_instruction,
             "stream": False,
+            # Previous options without an explicit context cap, retained for rollback:
+            # "options": {
+            #     "temperature": 0.0,
+            #     "num_predict": 120,
+            #     "num_thread": 4
+            # },
             "options": {
                 "temperature": 0.0,      # Eliminates token divergence 
                 "num_predict": 120,      # Caps execution footprint
-                "num_thread": 4          # Enforces hardware resource profile limit
+                "num_thread": 4,         # Enforces hardware resource profile limit
+                "num_ctx": 4096
             }
         }
 
